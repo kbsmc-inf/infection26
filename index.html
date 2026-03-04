@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>출석 체크</title>
+  <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-firestore.js"></script>
+</head>
+<body>
+  <h1>출석 체크</h1>
+  <select id="studentName">
+    <option>김다원</option>
+    <option>김동미</option>
+    <option>김민지</option>
+    <option>김채연</option>
+    <option>문수완</option>
+    <option>박민아</option>
+    <option>박지은</option>
+    <option>방신예</option>
+    <option>백민정</option>
+    <option>송송이</option>
+    <option>이수정</option>
+    <option>이지아</option>
+    <option>이혜진</option>
+    <option>정경</option>
+    <option>최아름</option>
+  </select>
+  <button id="checkBtn">출석하기</button>
+
+  <h2>출석표</h2>
+  <table border="1" id="attendanceTable">
+    <tr>
+      <th>이름</th>
+      <th>3/4</th>
+      <th>3/9</th>
+      <th>3/16</th>
+      <th>3/23</th>
+    </tr>
+  </table>
+
+  <script>
+    // Firebase 설정
+    const firebaseConfig = {
+      apiKey: "AIzaSyAEJmzWx7LHG99rI1j_DKzD2fhsyjNnZ94",
+      authDomain: "infection26.firebaseapp.com",
+      projectId: "infection26",
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+
+    const names = ["김다원","김동미","김민지","김채연","문수완",
+                   "박민아","박지은","방신예","백민정","송송이",
+                   "이수정","이지아","이혜진","정경","최아름"];
+
+    const dates = ["3/4","3/9","3/16","3/23"]; // 원하는 날짜 목록
+
+    // 표 기본 행 생성
+    const table = document.getElementById("attendanceTable");
+    names.forEach(name => {
+      const row = table.insertRow();
+      row.insertCell(0).textContent = name;
+      dates.forEach(() => row.insertCell(-1).textContent = "");
+    });
+
+    // 출석 버튼 이벤트
+    document.getElementById("checkBtn").onclick = async () => {
+      const name = document.getElementById("studentName").value;
+      const today = `${new Date().getMonth()+1}/${new Date().getDate()}`; // "3/4" 형식
+      const now = new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
+
+      // 문서 ID를 이름+날짜로 고정 → 최초 기록만 저장
+      const docId = `${name}_${today.replace("/", "_")}`;
+      const docRef = db.collection("attendance").doc(docId);
+
+      const existing = await docRef.get();
+      if (!existing.exists) {
+        await docRef.set({ name, date: today, time: now });
+        alert(`${name} 출석 완료!`);
+      } else {
+        alert(`${name} 이미 출석 기록이 있습니다.`);
+      }
+    };
+
+    // Firestore에서 불러오기 → 표에 반영
+    db.collection("attendance").onSnapshot(snapshot => {
+      // 표 초기화
+      for (let i=1; i<table.rows.length; i++) {
+        for (let j=1; j<table.rows[i].cells.length; j++) {
+          table.rows[i].cells[j].textContent = "";
+        }
+      }
+      snapshot.forEach(doc => {
+        const data = doc.data();
+        const rowIndex = names.indexOf(data.name)+1;
+        const colIndex = dates.indexOf(data.date)+1;
+        if (rowIndex>0 && colIndex>0) {
+          table.rows[rowIndex].cells[colIndex].textContent = data.time;
+        }
+      });
+    });
+  </script>
+</body>
+</html>
