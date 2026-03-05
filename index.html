@@ -2,102 +2,141 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <title>출석 체크</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>대학원 출석 시스템</title>
   <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
   <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-firestore.js"></script>
+  <style>
+    body { font-family: 'Malgun Gothic', sans-serif; padding: 20px; color: #333; background-color: #f4f7f9; }
+    .subject-info-banner { background: #202124; color: #fff; padding: 15px 20px; border-radius: 12px 12px 0 0; text-align: center; }
+    .subject-info-banner h2 { margin: 0; font-size: 1.4rem; color: #fb1; }
+    .header-box { background: #fff; padding: 20px; border-radius: 0 0 12px 12px; margin-bottom: 25px; border: 1px solid #d1d9e6; border-top: none; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+    .controls { display: flex; flex-wrap: wrap; gap: 15px; align-items: center; justify-content: center; }
+    select, button { padding: 10px; border-radius: 6px; border: 1px solid #bec4cd; font-size: 14px; }
+    button { cursor: pointer; font-weight: bold; border: none; transition: 0.2s; }
+    .btn-check { background-color: #1a73e8; color: white; width: 150px; }
+    .btn-check.disabled { background-color: #ccc; cursor: not-allowed; }
+    .table-container { background: #fff; padding: 15px; border-radius: 12px; border: 1px solid #d1d9e6; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 900px; }
+    th, td { border: 1px solid #e0e0e0; padding: 12px 8px; text-align: center; font-size: 13px; }
+    th { background: #f8f9fa; }
+    .present { color: #1a73e8; font-weight: bold; }
+  </style>
 </head>
 <body>
-  <h1>출석 체크</h1>
-  <select id="studentName">
-    <option>김다원</option>
-    <option>김동미</option>
-    <option>김민지</option>
-    <option>김채연</option>
-    <option>문수완</option>
-    <option>박민아</option>
-    <option>박지은</option>
-    <option>방신예</option>
-    <option>백민정</option>
-    <option>송송이</option>
-    <option>이수정</option>
-    <option>이지아</option>
-    <option>이혜진</option>
-    <option>정경</option>
-    <option>최아름</option>
-  </select>
-  <button id="checkBtn">출석하기</button>
 
-  <h2>출석표</h2>
-  <table border="1" id="attendanceTable">
-    <tr>
-      <th>이름</th>
-      <th>3/4</th>
-      <th>3/9</th>
-      <th>3/16</th>
-      <th>3/23</th>
-    </tr>
-  </table>
+  <div class="subject-info-banner">
+    <h2 id="displaySubjectName">-</h2>
+    <p id="displaySubjectTime">-</p>
+  </div>
+
+  <div class="header-box">
+    <div class="controls">
+      <select id="subjectSelect" onchange="initScreen()">
+        <option value="microbiology">임상미생물학 및 면역학 (월)</option>
+        <option value="pathophysiology">상급 병태생리학 (월)</option>
+        <option value="pharmacology">상급 약리학 (수)</option>
+      </select>
+      <select id="studentName">
+        <option value="">이름선택</option>
+      </select>
+      <button id="checkBtn" class="btn-check disabled">상태 확인 중...</button>
+    </div>
+  </div>
+
+  <div class="table-container">
+    <table id="attendanceTable">
+      <thead><tr id="tableHeader"></tr></thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+  </div>
 
   <script>
-    // Firebase 설정
-    const firebaseConfig = {
-      apiKey: "AIzaSyAEJmzWx7LHG99rI1j_DKzD2fhsyjNnZ94",
-      authDomain: "infection26.firebaseapp.com",
-      projectId: "infection26",
+    const students = ["김다원", "김동미", "김민지", "김채연", "문수완", "박민아", "박지은", "방신예", "백민정", "송송이", "이수정", "이지아", "이혜진", "정경", "최아름"];
+    const subjects = {
+      microbiology: { name: "임상미생물학 및 면역학", time: "월요일 18:00 - 19:40 (1.2교시)", dates: ["3/9", "3/16", "3/23", "3/30", "4/6", "4/13", "4/20", "4/27", "5/4", "5/11", "5/18", "5/25", "6/1", "6/8", "6/15"] },
+      pathophysiology: { name: "상급 병태생리학", time: "월요일 19:50 - 21:30 (3.4교시)", dates: ["3/9", "3/16", "3/23", "3/30", "4/6", "4/13", "4/20", "4/27", "5/4", "5/11", "5/18", "5/25", "6/1", "6/8", "6/15"] },
+      pharmacology: { name: "상급 약리학", time: "수요일 18:00 - 19:40 (1.2교시)", dates: ["3/4", "3/11", "3/18", "3/25", "4/1", "4/8", "4/15", "4/22", "4/29", "5/6", "5/13", "5/20", "5/27", "6/3", "6/10", "6/17"] }
     };
+
+    const firebaseConfig = { apiKey: "AIzaSyAEJmzWx7LHG99rI1j_DKzD2fhsyjNnZ94", authDomain: "infection26.firebaseapp.com", projectId: "infection26" };
     firebase.initializeApp(firebaseConfig);
     const db = firebase.firestore();
+    let unsubscribe = null;
+    let unsubscribeStatus = null;
 
-    const names = ["김다원","김동미","김민지","김채연","문수완",
-                   "박민아","박지은","방신예","백민정","송송이",
-                   "이수정","이지아","이혜진","정경","최아름"];
+    function initScreen() {
+      const subKey = document.getElementById("subjectSelect").value;
+      const info = subjects[subKey];
+      
+      document.getElementById("displaySubjectName").textContent = info.name;
+      document.getElementById("displaySubjectTime").textContent = info.time;
+      document.getElementById("studentName").innerHTML = `<option value="">이름선택</option>` + students.map(s => `<option>${s}</option>`).join("");
+      document.getElementById("tableHeader").innerHTML = "<th>이름</th>" + info.dates.map(d => `<th>${d}</th>`).join("");
+      document.getElementById("tableBody").innerHTML = students.map(name => `<tr><td style="font-weight:bold; background:#f9f9f9;">${name}</td>${info.dates.map(d => `<td id="${subKey}-${name}-${d.replace("/", "-")}">-</td>`).join("")}</tr>`).join("");
 
-    const dates = ["3/4","3/9","3/16","3/23"]; // 원하는 날짜 목록
+      if (unsubscribe) unsubscribe();
+      if (unsubscribeStatus) unsubscribeStatus();
+      
+      loadAttendance(subKey);
+      listenStatus(subKey); // DB 상태 감시 (활성화/마감 여부)
+    }
 
-    // 표 기본 행 생성
-    const table = document.getElementById("attendanceTable");
-    names.forEach(name => {
-      const row = table.insertRow();
-      row.insertCell(0).textContent = name;
-      dates.forEach(() => row.insertCell(-1).textContent = "");
-    });
-
-    // 출석 버튼 이벤트
-    document.getElementById("checkBtn").onclick = async () => {
-      const name = document.getElementById("studentName").value;
-      const today = `${new Date().getMonth()+1}/${new Date().getDate()}`; // "3/4" 형식
-      const now = new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
-
-      // 문서 ID를 이름+날짜로 고정 → 최초 기록만 저장
-      const docId = `${name}_${today.replace("/", "_")}`;
-      const docRef = db.collection("attendance").doc(docId);
-
-      const existing = await docRef.get();
-      if (!existing.exists) {
-        await docRef.set({ name, date: today, time: now });
-        alert(`${name} 출석 완료!`);
-      } else {
-        alert(`${name} 이미 출석 기록이 있습니다.`);
-      }
-    };
-
-    // Firestore에서 불러오기 → 표에 반영
-    db.collection("attendance").onSnapshot(snapshot => {
-      // 표 초기화
-      for (let i=1; i<table.rows.length; i++) {
-        for (let j=1; j<table.rows[i].cells.length; j++) {
-          table.rows[i].cells[j].textContent = "";
-        }
-      }
-      snapshot.forEach(doc => {
-        const data = doc.data();
-        const rowIndex = names.indexOf(data.name)+1;
-        const colIndex = dates.indexOf(data.date)+1;
-        if (rowIndex>0 && colIndex>0) {
-          table.rows[rowIndex].cells[colIndex].textContent = data.time;
+    function listenStatus(subKey) {
+      unsubscribeStatus = db.collection("status").doc(subKey).onSnapshot(doc => {
+        const btn = document.getElementById("checkBtn");
+        if (doc.exists && doc.data().isOpen) {
+          btn.classList.remove("disabled");
+          btn.innerText = "출석하기";
+          btn.onclick = () => submitAttendance(subKey);
+        } else {
+          btn.classList.add("disabled");
+          btn.innerText = "출석 마감됨";
+          btn.onclick = null;
         }
       });
-    });
+    }
+
+    async function submitAttendance(subKey) {
+      const name = document.getElementById("studentName").value;
+      if (!name) return alert("이름을 선택해주세요.");
+      if (!confirm(`'${name}'님으로 출석을 기록하시겠습니까?`)) return;
+
+      const now = new Date();
+      const today = `${now.getMonth() + 1}/${now.getDate()}`;
+      const time = now.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
+
+      if (!subjects[subKey].dates.includes(today)) return alert("오늘은 수업 날짜가 아닙니다.");
+
+      const docId = `${subKey}_${name}_${today.replace("/", "_")}`;
+      const docRef = db.collection("attendance").doc(docId);
+      const doc = await docRef.get();
+
+      if (doc.exists) return alert("이미 출석하셨습니다.");
+      
+      await docRef.set({ subject: subKey, name, date: today, time });
+      alert("출석 완료되었습니다!");
+    }
+
+    function loadAttendance(subKey) {
+      unsubscribe = db.collection("attendance").where("subject", "==", subKey).onSnapshot(snapshot => {
+        snapshot.docChanges().forEach(change => {
+          const d = change.doc.data();
+          const cell = document.getElementById(`${subKey}-${d.name}-${d.date.replace("/", "-")}`);
+          if (cell) {
+            if (change.type !== "removed") {
+              cell.textContent = d.time;
+              cell.className = "present";
+            } else {
+              cell.textContent = "-";
+              cell.className = "";
+            }
+          }
+        });
+      });
+    }
+
+    initScreen();
   </script>
 </body>
 </html>
